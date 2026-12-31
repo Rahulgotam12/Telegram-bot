@@ -8,7 +8,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import yt_dlp
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 # Configuration from environment variables
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 PORT = int(os.environ.get("PORT", "10000"))
+# Render URL for constructing direct download links
+RENDER_URL = os.environ.get("RENDER_EXTERNAL_URL", "http://0.0.0.0:" + str(PORT))
 
 SUPPORTED_URL_PATTERN = re.compile(
     r"(https?://(?:www\.|m\.|web\.)?(?:youtube\.com|youtu\.be|facebook\.com|fb\.watch|instagram\.com)"
@@ -77,7 +79,7 @@ def download_video_sync(url: str, output_dir: str) -> tuple[str, str]:
 # --- Telegram Bot Handlers ---
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "Hello! Send me a YouTube, Facebook, or Instagram link to download."
+        "Hello! Send me a YouTube, Facebook, or Instagram link, or forward a video to get a play link."
     )
 
 
@@ -107,6 +109,38 @@ async def handle_url(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
 
+async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    video = update.message.video
+    if not video:
+        return
+
+    status_message = await update.message.reply_text(
+        "Processing video file... please wait."
+    )
+
+    try:
+        file_info = await context.bot.get_file(video.file_id)
+        file_url = file_info.file_path
+
+        # Create inline buttons for playing/downloading the video
+        keyboard = [
+            [
+                InlineKeyboardButton(
+                    "▶️ Play / Download", url=f"{RENDER_URL}/play?file={file_url}"
+                )
+            ]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+
+        await status_message.edit_text(
+            f"Video ready! Click the button below to stream or download.\n\nFile: {video.file_name or 'Media'}",
+            reply_markup=reply_markup,
+        )
+    except Exception as e:
+        logger.error(f"Error handling video: {e}", exc_info=True)
+        await status_message.edit_text("Failed to process Telegram video.")
+
+
 async def main():
     if not BOT_TOKEN:
         logger.error("BOT_TOKEN is not set!")
@@ -117,6 +151,9 @@ async def main():
     application.add_handler(CommandHandler("start", start))
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, handle_url)
+    )
+    application.add_handler(
+        MessageHandler(filters.VIDEO | filters.ANIMATION, handle_video)
     )
 
     await application.initialize()
