@@ -57,4 +57,4 @@ def download_video_sync(url: str, output_dir: str) -> tuple[str, str]:
         "format": "best[filesize<48M][ext=mp4]/best[filesize<48M]/best[ext=mp4]/best",
         "noplaylist": True,
         "quiet": True,
-        "no_warnings"
+        "no_warnings"}
