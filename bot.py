@@ -1,54 +1,60 @@
+import asyncio
+import logging
 import os
+import re
+import tempfile
 import threading
-from http.server import HTTPServer, SimpleHTTPRequestHandler
-
-
-def run_server():
-  port = int(os.environ.get("PORT", 8080))
-  server = HTTPServer(("", port), SimpleHTTPRequestHandler)
-  server.serve_forever()
-
-
-threading.Thread(target=run_server, daemon=True).start()
-
-from telegram import Update
-from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, MessageHandler, filters
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import yt_dlp
-import os
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.ext import (
+    Application, CommandHandler, ContextTypes, MessageHandler, filters,
+)
+
+# Logging setup
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO,
+)
+logger = logging.getLogger(__name__)
+
+# Configuration from environment variables
+BOT_TOKEN = os.environ.get("BOT_TOKEN")
+PORT = int(os.environ.get("PORT", "10000"))
+
+SUPPORTED_URL_PATTERN = re.compile(
+    r"(https?://(?:www\.|m\.|web\.)?"
+    r"(?:youtube\.com|youtu\.be|facebook\.com|fb\.watch|instagram\.com)"
+    r"/[^\s]+)",
+    re.IGNORECASE,
+)
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-  await context.bot.send_message(chat_id=update.effective_chat.id, text="I am a video downloader bot. Send me a link!")
+# --- Keepalive HTTP Server for Render ---
+class KeepAliveHandler(BaseHTTPRequestHandler):
 
-async def process_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
-  url = update.message.text
-  chat_id = update.effective_chat.id
-  await context.bot.send_message(chat_id=chat_id, text="Processing...")
-  ydl_opts = {
-    'format': 'best',
-    'outtmpl': 'downloads/%(id)s.%(ext)s',
-    'nocheckcertificate': True,
-    'noplaylist': True,
-  }
-  try:
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-      info = ydl.extract_info(url, download=True)
-      filename = ydl.prepare_filename(info)
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"Bot is running!")
 
-      # Download option
-      await context.bot.send_video(chat_id=chat_id, video=open(filename, 'rb'), caption="Here is your video!")
-      os.remove(filename) # Delete the file after sending
-  except Exception as e:
-    await context.bot.send_message(chat_id=chat_id, text=f"Error: {str(e)}")
+    def log_message(self, format, *args):
+        # Silence noisy HTTP request logs
+        return
 
 
-if __name__ == '__main__':
-  application = ApplicationBuilder().token("6399560910:AAEKMnewewfdfdA6-MIJIJ4-WX0XE7K4uO").build()
+def start_http_server():
+    server = HTTPServer(("0.0.0.0", PORT), KeepAliveHandler)
+    logger.info("Keepalive HTTP server listening on port %s", PORT)
+    server.serve_forever()
 
-  start_handler = CommandHandler('start', start)
-  message_handler = MessageHandler(filters.TEXT & (~filters.COMMAND), process_video)
-
-  application.add_handler(start_handler)
-  application.add_handler(message_handler)
-
-  application.run_polling()
+# --- yt-dlp Helper ---
+def download_video_sync(url: str, output_dir: str) -> tuple[str, str]:
+    """Download video using yt-dlp and return (file_path, title)."""
+    ydl_opts = {
+        "outtmpl": os.join(output_dir, "%(title).50s.%(ext)s"),
+        "format": "best[filesize<48M][ext=mp4]/best[filesize<48M]/best[ext=mp4]/best",
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings":—
