@@ -52,7 +52,7 @@ def start_http_server():
 # --- yt-dlp Helper ---
 def download_video_sync(url: str, output_dir: str) -> tuple[str, str]:
     """Download video using yt-dlp and return (file_path, title)."""
-        ydl_opts = {
+ydl_opts = {
         "outtmpl": os.path.join(output_dir, "%(title).50s.%(ext)s"),
         "format": "best[filesize<48M][ext=mp4]/best[filesize<48M]/best[ext=mp4]/best",
         "noplaylist": True,
